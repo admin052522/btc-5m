@@ -6,7 +6,7 @@
 <title>BTC 1m 预测终端</title>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-  :root{--bg:#0b0e11;--panel:#181a20;--text:#eaecef;--sub:#848e9c;--green:#0ecb81;--red:#f6465d;--yellow:#f0b90b;}
+  :root{--bg:#0b0e11;--panel:#181a20;--text:#eaecef;--sub:#848e9c;--green:#0ecb81;--red:#f6465d;--yellow:#f0b90b;--blue:#2962ff;}
   *{box-sizing:border-box;margin:0;padding:0;}
   body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:70px;}
   .topbar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--panel);position:sticky;top:0;z-index:10;}
@@ -23,7 +23,7 @@
   .dir{font-size:24px;font-weight:700;}
   .prob{font-size:13px;color:var(--sub);margin-top:4px;}
   .reasons{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.7;}
-  .green{color:var(--green);} .red{color:var(--red);} .yellow{color:var(--yellow);}
+  .green{color:var(--green);} .red{color:var(--red);} .yellow{color:var(--yellow);} .blue{color:var(--blue);}
   .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
   .stat-box{background:var(--panel);border-radius:10px;padding:14px;text-align:center;}
   .stat-box .num{font-size:26px;font-weight:700;}
@@ -36,18 +36,12 @@
   .badge-miss{background:rgba(246,70,93,0.15);color:var(--red);}
   .badge-pending{background:rgba(240,185,11,0.15);color:var(--yellow);}
   .disclaimer{font-size:10px;color:#5e6673;text-align:center;padding:16px;line-height:1.6;}
+  .period-select {background: #2b3139;color: #eaecef;border: 1px solid #474d57;padding: 6px 10px;border-radius: 6px;font-size: 13px;outline: none;}
   
-  /* 新增选择器样式 */
-  .period-select {
-    background: #2b3139;
-    color: #eaecef;
-    border: 1px solid #474d57;
-    padding: 6px 10px;
-    border-radius: 6px;
-    font-size: 13px;
-    outline: none;
-    -webkit-appearance: none;
-  }
+  /* 2m 统计专属样式 */
+  .k2-stats { margin-top: 10px; border-top: 1px solid #2b3139; padding-top: 10px; font-size: 12px; color: var(--sub); line-height: 1.6; }
+  .k2-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .k2-title { font-weight: bold; color: var(--text); font-size: 13px; margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -72,14 +66,33 @@
     </div>
     <div class="prob" id="live-prob"></div>
     <div class="reasons" id="live-reasons"></div>
+    
+    <!-- 新增 2m 统计面板 -->
+    <div class="k2-stats">
+      <div class="k2-title">最新 60 根 2m K线统计 (共2小时)</div>
+      <div class="k2-row">
+        <span class="green">上涨：<span id="k2-up">0</span> 根</span>
+        <span class="red">下跌：<span id="k2-down">0</span> 根</span>
+      </div>
+      <div class="k2-row" style="flex-direction: column; gap: 4px;">
+        <span>起始价：<span id="k2-start" style="color:var(--text)">—</span></span>
+        <span>终止价：<span id="k2-end" style="color:var(--text)">—</span></span>
+      </div>
+      <div class="k2-row" style="border-top: 1px dashed #2b3139; padding-top: 6px; margin-top: 2px;">
+        <span>区间差值：</span>
+        <span id="k2-diff-box" style="font-weight: bold;">—</span>
+      </div>
+    </div>
+    
   </div>
+  
   <div class="stat-grid">
     <div class="stat-box"><div class="num" id="ov-total">0</div><div class="label">累计预测</div></div>
     <div class="stat-box"><div class="num" id="ov-winrate">0%</div><div class="label">总体胜率</div></div>
     <div class="stat-box"><div class="num green" id="ov-up">0%</div><div class="label">做多胜率</div></div>
     <div class="stat-box"><div class="num red" id="ov-down">0%</div><div class="label">做空胜率</div></div>
   </div>
-  <div class="disclaimer">⚠ 当前图表为 1 分钟 K 线。请在卡片右上角选择你需要预测的目标周期（分钟）。</div>
+  <div class="disclaimer">⚠ 当前图表为 1 分钟 K 线。请在卡片右上角选择你需要预测的目标周期。</div>
 </div>
 
 <div class="page" id="page-records">
@@ -110,7 +123,6 @@ let candles = [];
 let chart, candleSeries;
 let pollTimer = null;
 
-// ===================== 多重数据源 (1m) =====================
 async function fetchData() {
   const sources = [
     { url: "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=1m&limit=200", parse: (d) => d.data.reverse().map(r => ({ time: +r[0]/1000, open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })) },
@@ -152,6 +164,7 @@ async function loadHistory() {
     candleSeries.setData(candles);
     chart.timeScale().fitContent();
     document.getElementById("status").textContent = "● 1m 极速模式";
+    calc2mStats(candles); // 页面初次加载时计算 2m 统计
     startPolling(); 
   } catch (e) {
     document.getElementById("status").textContent = "● 网络被拦截";
@@ -169,11 +182,55 @@ function startPolling() {
       const idx = candles.findIndex(c => c.time === lastBar.time);
       if (idx >= 0) candles[idx] = lastBar; else candles.push(lastBar);
       
+      calc2mStats(candles); // 每次更新时，实时计算 2m 统计
       settlePending(lastBar);
       runPrediction(lastBar);
       
     } catch(e) {}
   }, 3000); 
+}
+
+// ===================== 2m K线统计逻辑 =====================
+function calc2mStats(data) {
+  // 60根 2m K线需要 120 根 1m K线
+  if (data.length < 120) return;
+  
+  // 截取最新的 120 根 1m K线
+  const recent1m = data.slice(-120);
+  
+  let upCount = 0;
+  let downCount = 0;
+  let startPrice = recent1m[0].open;
+  let endPrice = recent1m[recent1m.length - 1].close;
+  
+  // 将 1m 合成 2m 进行统计
+  for (let i = 0; i < recent1m.length; i += 2) {
+    const c1 = recent1m[i];
+    const c2 = recent1m[i+1];
+    if (!c2) break;
+    
+    // 2m的收盘是第二根的收盘
+    const close = c2.close;
+    if (close > c1.open) upCount++;
+    else if (close < c1.open) downCount++;
+  }
+  
+  // 更新 DOM
+  document.getElementById("k2-up").textContent = upCount;
+  document.getElementById("k2-down").textContent = downCount;
+  document.getElementById("k2-start").textContent = startPrice.toFixed(2);
+  document.getElementById("k2-end").textContent = endPrice.toFixed(2);
+  
+  const diff = endPrice - startPrice;
+  const pct = (diff / startPrice) * 100;
+  
+  const diffBox = document.getElementById("k2-diff-box");
+  let sign = diff > 0 ? "+" : "";
+  diffBox.textContent = `${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
+  
+  if (diff > 0) diffBox.className = "green";
+  else if (diff < 0) diffBox.className = "red";
+  else diffBox.className = "";
 }
 
 // ===================== 核心指标 =====================
@@ -200,7 +257,6 @@ function calcBB(arr, p=20, m=2) {
   return { upper: mean+m*sd, lower: mean-m*sd, mid: mean };
 }
 
-// ===================== 1m 预测引擎 =====================
 function runPrediction(candle) {
   if (candles.length < 30) return;
   const closes = candles.map(c=>c.close); const last = candle.close;
@@ -258,20 +314,16 @@ function runPrediction(candle) {
   document.getElementById("live-prob").textContent = `${selectedPeriod}分钟方向概率：${(finalProb*100).toFixed(1)}% · 评分 ${score.toFixed(1)}`;
   document.getElementById("live-reasons").innerHTML = reasons.map(r=>`· ${r}`).join("<br>") || "信号混合，观望";
 
-  // 记录预测
   if (dir !== "中性 →") {
     const records = loadRecords();
     const lastRecord = records[records.length - 1];
     
-    // 防止同一分钟，或者同一周期重复记录
     if (!lastRecord || lastRecord.time !== candle.time || lastRecord.period !== selectedPeriod) {
-        // 根据用户选择的时间计算结算目标时间
         const targetTime = candle.time + (selectedPeriod * 60);
-        
         records.push({ 
             time: candle.time, 
             targetTime: targetTime, 
-            period: selectedPeriod, // 记录预测的周期
+            period: selectedPeriod, 
             dir: dir.includes("多") ? "UP" : "DOWN", 
             prob: finalProb, 
             startPrice: candle.close, 
@@ -282,7 +334,6 @@ function runPrediction(candle) {
   }
 }
 
-// ===================== 存储与结算逻辑 =====================
 function loadRecords() { try { return JSON.parse(localStorage.getItem("btc5m_records")) || []; } catch(e) { return []; } }
 function saveRecords(records) { localStorage.setItem("btc5m_records", JSON.stringify(records)); }
 
@@ -292,7 +343,6 @@ function settlePending(currentCandle) {
   const currentTime = currentCandle.time;
   
   records.forEach(r => {
-    // 结算时，严格根据这条记录生成时的 targetTime 来判断
     if (r.result === null && currentTime >= r.targetTime) {
       r.result = currentCandle.close > r.startPrice ? "UP" : "DOWN"; 
       changed = true;
